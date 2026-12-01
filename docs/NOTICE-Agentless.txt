@@ -1,0 +1,7 @@
+Agentless source package provided by OpenAutoCoder, distributed under the MIT License.
+Copyright (c) 2024 OpenAutoCoder.
+
+The original MIT license notice is preserved in the project-provided source archive:
+Agentless-main/LICENSE. The APF-AJD substrate modules are clean implementations
+informed by the use cases and behavior of Agentless repository/AST utilities; they
+do not copy the original source code verbatim.

@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "defect-repair-apf"
+version = "0.1.0"
+description = "APF-AJD defect repair research implementations"
+requires-python = ">=3.11"
+
+[tool.setuptools]
+package-dir = {"" = "implementations/apf_ajd/s0_stateless"}
+
+[tool.setuptools.packages.find]
+where = ["implementations/apf_ajd/s0_stateless"]
+include = ["apf_ajd*"]

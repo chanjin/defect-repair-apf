@@ -1,0 +1,51 @@
+{
+  "schema_version": "1.0",
+  "task_id": "example-django-issue",
+  "task_type": "patch_generation",
+  "agent": "developer",
+  "mission": "Propose the smallest patch within the assigned scope that addresses the defect.",
+  "input": {
+    "issue": {
+      "title": "Example issue title",
+      "description": "Example issue description",
+      "expected_behavior": "Expected behavior description",
+      "observed_behavior": "Observed behavior description"
+    },
+    "work_order": {
+      "work_order_id": "example-work-order",
+      "allowed_paths": ["src/example.py", "tests/test_example.py"],
+      "required_checks": ["pytest -q tests/test_example.py::test_behavior"],
+      "prohibited_changes": ["modify unrelated files", "change public behavior beyond the issue"]
+    },
+    "localization_report": {
+      "candidates": ["src/example.py::ExampleClass.method"],
+      "evidence_summary": "Validated references from the LocalizationReport."
+    },
+    "code_context": [
+      {
+        "path": "src/example.py",
+        "content": "class ExampleClass:\n    def method(self):\n        return None\n"
+      }
+    ],
+    "test_context": [
+      {
+        "reference": "tests/test_example.py::test_behavior",
+        "content": "def test_behavior():\n    ...\n"
+      }
+    ]
+  },
+  "constraints": [
+    "Only produce changes to paths in work_order.allowed_paths.",
+    "Return a unified diff against supplied code context; do not claim it was applied or tested.",
+    "Do not include shell commands, tool calls, or files outside the allowed paths.",
+    "Do not invent APIs or repository details absent from supplied context.",
+    "If context is insufficient, return an empty diff and explain the missing evidence."
+  ],
+  "output_schema_ref": "llm_tasks/patch_generation_response.schema.json",
+  "llm_policy": {
+    "max_calls": 1,
+    "temperature": 0,
+    "allow_tool_calls": false,
+    "on_invalid_output": "fail_without_retry"
+  }
+}

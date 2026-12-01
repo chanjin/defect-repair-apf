@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ run.task_id or run.run_id }} · APF-AJD S0</title>
+  <link rel="stylesheet" href="/static/app.css">
+  {% if run.status in ["queued", "running"] %}<meta http-equiv="refresh" content="4">{% endif %}
+</head>
+<body>
+  <header class="topbar">
+    <div><p class="eyebrow">APF-AJD · S0 RUN</p><h1>{{ run.task_id or run.run_id }}</h1></div>
+    <a class="button secondary" href="/">작업 목록</a>
+  </header>
+  <main class="layout single-column">
+    <section class="panel">
+      <div class="section-heading"><h2>실행 정보</h2><span class="status status-{{ run.status or 'unknown' }}">{{ run.status or "상태 없음" }}</span></div>
+      <dl class="run-meta">
+        <dt>Run ID</dt><dd>{{ run.run_id }}</dd>
+        <dt>Dataset</dt><dd>{{ run.dataset or "—" }}</dd>
+        <dt>실험 프로파일</dt><dd>{{ run.experiment_profile_id or "—" }} · {{ run.experiment_profile_revision or "—" }}</dd>
+        <dt>프로파일 SHA-256</dt><dd>{{ run.experiment_profile_sha256 or "—" }}</dd>
+        <dt>LLM 조건</dt><dd>{{ run.llm_model or "—" }} · {{ run.reasoning_effort or "—" }} · Context {{ run.context_length or "—" }}</dd>
+        <dt>메모리</dt><dd>{{ "ON" if run.memory_enabled else "OFF" }}</dd>
+        <dt>Agentless 절차 상태</dt><dd>{{ run.protocol_implementation_status or "—" }}</dd>
+        <dt>Base commit</dt><dd>{{ run.base_commit or "—" }}</dd>
+        <dt>생성 시각</dt><dd>{{ run.created_at or "—" }}</dd>
+        <dt>LLM 호출</dt><dd>{{ run.llm_calls if run.llm_calls is not none else "—" }}</dd>
+        <dt>최종 판정</dt><dd>{{ run.decision or "아직 판정되지 않음" }}</dd>
+        <dt>현재 단계</dt><dd>{% if current_step %}{{ current_step.id }} · {{ current_step.message }}{% else %}{{ run.status }}{% endif %}</dd>
+      </dl>
+    </section>
+    <section class="panel">
+      <div class="section-heading"><h2>전체 Workflow 진행</h2><span class="muted">{{ workflow_progress|selectattr("status", "equalto", "completed")|list|length }} / {{ workflow_progress|length }} 완료</span></div>
+      <ol class="workflow-list run-progress-list">
+        {% for step in workflow_progress %}
+        <li class="workflow-step progress-{{ step.status }}">
+          <span class="step-state" aria-label="{{ step.status }}"></span>
+          <div class="step-copy">
+            <strong>{{ step.id }}{% if step.id == (current_step.id if current_step else "") %} · 현재{% endif %}</strong>
+            <span>{{ step.agent }} · {{ step.kind }}{% if step.task_type %} · {{ step.task_type }}{% endif %}</span>
+            {% if step.message %}<span class="progress-message">{{ step.message }}</span>{% endif %}
+          </div>
+          <span class="progress-status">{{ step.status }}</span>
+        </li>
+        {% endfor %}
+      </ol>
+    </section>
+    {% if run.status == "failed" or failure %}
+    <section class="panel failure-panel">
+      <h2>실패 원인</h2>
+      <dl class="run-meta">
+        <dt>실패 단계</dt><dd>{{ (failure.failed_step_id if failure else run.failed_step_id) or "runner.startup" }}</dd>
+        <dt>관련 LLM 단계</dt><dd>{{ (failure.llm_task if failure else none) or (failure.manual_response_step if failure else run.manual_response_step) or "직접 연관 없음 또는 진단 정보 없음" }}</dd>
+        <dt>수동 응답 가능 단계</dt><dd>{{ (failure.manual_response_step if failure else run.manual_response_step) or "—" }}</dd>
+        <dt>오류 유형</dt><dd>{{ (failure.error_type if failure else run.error_type) or "—" }}</dd>
+        <dt>오류 상세</dt><dd class="error-detail">{{ (failure.error if failure else run.error_detail) or run.decision or "상세 정보 없음" }}</dd>
+      </dl>
+      {% if llm_diagnostics %}
+      <h3 class="subheading">LLM 호출 진단</h3>
+      {% for call in llm_diagnostics %}
+      {% set runtime = call.get("local_runtime") or {} %}
+      <div class="diagnostic-card">
+        <strong>{{ call.step_id }} · {{ call.provider or "provider 미기록" }} · {{ call.status }}</strong>
+        <p>모델: {{ runtime.get("model", call.get("model", "—")) }} · 추론 강도: {{ runtime.get("reasoning_effort", call.get("reasoning_effort", "—")) }}{% if runtime.get("base_url") %} · Runtime: {{ runtime.get("base_url") }}{% endif %}</p>
+        {% if call.error %}<p class="error-detail">{{ call.error_type }}: {{ call.error }}</p>{% endif %}
+        {% if runtime.get("raw_response") %}<details><summary>로컬 LLM 원문 응답</summary><pre>{{ runtime.get("raw_response") }}</pre></details>{% endif %}
+      </div>
+      {% endfor %}
+      {% endif %}
+    </section>
+    {% endif %}
+    {% if manual_resume_allowed %}
+    <section class="panel manual-panel">
+      <h2>수동 프롬프트 응답으로 재개</h2>
+      <p>아래 프롬프트를 복사해 로컬 모델 또는 채팅창에 입력한 뒤, 응답의 <code>json</code> 코드 블록에서 코드 복사 버튼을 눌러 붙여 넣으세요. 채팅 화면의 렌더링된 본문을 통째로 복사하면 백슬래시가 바뀔 수 있습니다. 코드 블록 전체를 붙여 넣어도 처리합니다. 제출하면 같은 실행을 다시 열고, 이미 검증된 앞 단계의 LLM 응답은 재사용합니다.</p>
+      <label for="manual-prompt">{{ manual_step }} 프롬프트</label>
+      <textarea id="manual-prompt" readonly rows="14">{{ manual_prompt }}</textarea>
+      <button id="copy-prompt" type="button" class="button secondary">프롬프트 복사</button>
+      <form id="manual-response-form" data-url="/runs/{{ run.run_id }}/llm-response">
+        <label for="manual-response">모델 응답 JSON</label>
+        <textarea id="manual-response" rows="10" placeholder='{"schema_version":"1.0", ...}' required>{{ manual_response_text }}</textarea>
+        <button type="submit" class="button primary">응답 제출 후 재개</button>
+        <span id="manual-response-message" role="status"></span>
+      </form>
+    </section>
+    {% endif %}
+    <section class="panel">
+      <h2>단계 이벤트</h2>
+      {% if run.events %}
+      <ol class="event-list">
+        {% for event in run.events %}
+        <li><time>{{ event.timestamp or "" }}</time><strong>{{ event.step_id or event.event or "event" }}</strong><span>{{ event.status or "" }} · {{ event.message or "" }}</span></li>
+        {% endfor %}
+      </ol>
+      {% else %}<p class="empty-state">저장된 단계 이벤트가 없습니다.</p>{% endif %}
+    </section>
+    <section class="panel">
+      <h2>산출물</h2>
+      {% if run.artifacts %}
+      <ul class="artifact-list">
+        {% for item in run.artifacts %}<li><a href="/runs/{{ run.run_id }}/artifact/{{ item }}">{{ item }}</a></li>{% endfor %}
+      </ul>
+      {% else %}<p class="empty-state">저장된 산출물이 없습니다.</p>{% endif %}
+    </section>
+  </main>
+  <script>
+    const promptBox = document.querySelector("#manual-prompt");
+    document.querySelector("#copy-prompt")?.addEventListener("click", async () => {
+      await navigator.clipboard.writeText(promptBox.value);
+      document.querySelector("#copy-prompt").textContent = "복사했습니다";
+    });
+    document.querySelector("#manual-response-form")?.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const message = document.querySelector("#manual-response-message");
+      message.textContent = "응답 확인 중…";
+      try {
+        const response = await fetch(form.dataset.url, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({response: document.querySelector("#manual-response").value})});
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.detail || "재개 요청 실패");
+        window.location.reload();
+      } catch (error) { message.textContent = error.message; }
+    });
+  </script>
+</body>
+</html>

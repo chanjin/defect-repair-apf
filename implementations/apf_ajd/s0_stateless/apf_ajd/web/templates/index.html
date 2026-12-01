@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>APF-AJD S0 · 결함 수리</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <p class="eyebrow">APF-AJD · S0</p>
+      <h1>결함 수리 작업실</h1>
+    </div>
+    <div class="topbar-actions"><a class="button secondary" href="/batch">다중 태스크 실행</a><span class="runtime-badge">로컬 실행 화면</span></div>
+  </header>
+
+  <main class="layout">
+    <section class="panel task-panel">
+      <div class="section-heading">
+        <div><p class="eyebrow">01 · TASK</p><h2>결함 수리 대상</h2></div>
+      </div>
+      <label for="dataset-select">실험 프로파일 데이터셋</label>
+      <div class="input-row">
+        <select id="dataset-select">
+          <option value="{{ selected_dataset }}" selected>SWE-bench Lite · 534개 · 프로파일 고정</option>
+        </select>
+      </div>
+      <p class="notice">프로파일: {{ experiment_profile.experiment.id }} · 모델 {{ experiment_profile.runtime.model }} · {{ experiment_profile.runtime.reasoning_effort|upper }} · Context {{ experiment_profile.runtime.context_length }} · 메모리 OFF</p>
+      {% if experiment_profile.experiment.protocol.implementation_status != "complete" %}<p class="error-detail">현재 코드는 {{ experiment_profile.experiment.protocol.source }} 절차 반영 전 단계입니다. Agentless 방식의 국지화·다중 패치·후보 선택을 구현하기 전 결과는 기준선 실험 결과로 사용하지 마세요.</p>{% endif %}
+      <label for="task-select">공용 로컬 데이터셋 · {{ dataset_root }}</label>
+      {% if not tasks %}<p class="notice">로컬 Lite 데이터 파일을 읽지 못했습니다. {{ dataset_root }}에 test.json 또는 test.jsonl이 있는지 확인하세요.</p>{% endif %}
+      <div class="input-row">
+        <select id="task-select" {% if not tasks %}disabled{% endif %}>
+          <option value="">태스크 ID 선택</option>
+          {% for task in tasks %}<option value="{{ task.instance_id }}">{{ task.instance_id }} · {{ task.dataset.split('/')[-1] }}</option>{% endfor %}
+        </select>
+        <button id="load-task" type="button" class="button secondary" {% if not tasks %}disabled{% endif %}>불러오기</button>
+      </div>
+
+      <div id="task-card" class="task-card empty-state">
+        로컬 SWE-bench Lite 목록에서 결함을 선택하면 이슈 설명, Maintainer 해석, 처리 이력이 표시됩니다.
+      </div>
+      <div id="task-state" class="task-state empty-state">아직 처리 상태가 없습니다.</div>
+      <div class="run-controls">
+        <button id="run-button" type="button" class="button primary" disabled>S0 실행</button>
+        <p class="notice">모델·추론 강도·컨텍스트 길이·메모리 정책은 실험 프로파일에서 고정합니다. 프로파일을 바꾼 실험은 별도 프로파일 revision으로 관리하세요.</p>
+      </div>
+    </section>
+
+    <section class="panel process-panel">
+      <div class="section-heading">
+        <div><p class="eyebrow">02 · WORKFLOW</p><h2>처리 과정</h2></div>
+        <span class="muted">workflow/s0.yaml</span>
+      </div>
+      <ol class="workflow-list">
+        {% for step in steps %}
+        <li class="workflow-step">
+          <span class="step-state" aria-label="대기"></span>
+          <div class="step-copy">
+            <strong>{{ step.id }}</strong>
+            <span>{{ step.agent }} · {{ step.kind }}{% if step.task_type %} · {{ step.task_type }}{% endif %}</span>
+          </div>
+        </li>
+        {% else %}
+        <li class="empty-state">workflow/s0.yaml에서 단계를 읽을 수 없습니다.</li>
+        {% endfor %}
+      </ol>
+      <div class="legend"><span class="legend-dot pending"></span> 대기 <span class="legend-dot active"></span> 실행 중 <span class="legend-dot done"></span> 완료</div>
+    </section>
+
+    <section class="panel results-panel">
+      <div class="section-heading">
+        <div><p class="eyebrow">03 · RESULTS</p><h2>실행 결과</h2></div>
+      </div>
+      {% if runs %}
+      <div class="run-table-wrap">
+        <table>
+          <thead><tr><th>태스크</th><th>상태</th><th>현재 단계</th><th>최근 메시지</th><th>시작</th><th></th></tr></thead>
+          <tbody>
+            {% for run in runs %}
+            <tr>
+              <td>{{ run.task_id or run.instance_id or "—" }}</td>
+              <td><span class="status status-{{ run.status or 'unknown' }}">{{ run.status or "상태 없음" }}</span></td>
+              <td>{{ run.current_step or "—" }}{% if run.current_step_status %} · {{ run.current_step_status }}{% endif %}</td>
+              <td>{{ run.current_message or run.error_detail or "—" }}</td>
+              <td>{{ run.created_at or "—" }}</td>
+              <td><a href="/runs/{{ run.run_id }}">상세 보기</a></td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="empty-state">아직 저장된 실행 기록이 없습니다.</div>
+      {% endif %}
+    </section>
+  </main>
+
+  <script>
+    const select = document.querySelector("#task-select");
+    const datasetSelect = document.querySelector("#dataset-select");
+    const card = document.querySelector("#task-card");
+    const runButton = document.querySelector("#run-button");
+    let selectedTask = null;
+    datasetSelect.addEventListener("change", () => {
+      const url = new URL(location.href); url.searchParams.set("dataset", datasetSelect.value); location.href = url;
+    });
+    document.querySelector("#load-task").addEventListener("click", async () => {
+      const id = select.value;
+      if (!id) return;
+      card.className = "task-card empty-state";
+      card.textContent = "로컬 태스크를 읽고 있습니다…";
+      try {
+        const response = await fetch(`/api/tasks/${encodeURIComponent(id)}?dataset=${encodeURIComponent(datasetSelect.value)}`);
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.detail || "로컬 태스크를 읽지 못했습니다.");
+        selectedTask = result;
+        runButton.disabled = false;
+        card.className = "task-card";
+        card.replaceChildren();
+        const title = document.createElement("h3");
+        title.textContent = result.instance_id;
+        const meta = document.createElement("p");
+        meta.className = "task-meta";
+        meta.textContent = `${result.repo} · ${result.base_commit} · ${result.dataset}`;
+        const description = document.createElement("p");
+        description.className = "problem-statement";
+        description.textContent = result.problem_statement;
+        card.append(title, meta, description);
+        renderTaskState(result.processing_state);
+      } catch (error) {
+        selectedTask = null;
+        runButton.disabled = true;
+        renderTaskState(null);
+        card.textContent = error.message;
+      }
+    });
+    select.addEventListener("change", () => { selectedTask = null; runButton.disabled = true; });
+    function renderTaskState(state) {
+      const panel = document.querySelector("#task-state");
+      panel.replaceChildren();
+      if (!state) { panel.className = "task-state empty-state"; panel.textContent = "이 결함의 이전 실행 상태가 없습니다."; return; }
+      panel.className = "task-state";
+      const heading = document.createElement("h3"); heading.textContent = `현재 상태: ${state.current_status || "unknown"}`;
+      const current = document.createElement("p"); current.textContent = `${state.current_step || "단계 미정"} · ${state.current_message || ""}`;
+      const updated = document.createElement("small"); updated.textContent = `최근 갱신: ${state.updated_at || "—"} · Run ${state.current_run_id || "—"}`;
+      panel.append(heading, current, updated);
+      if (state.current_error) { const error = document.createElement("p"); error.className = "error-detail"; error.textContent = state.current_error; panel.append(error); }
+      const run = (state.runs || []).find(item => item.run_id === state.current_run_id);
+      if (run && run.events && run.events.length) {
+        const list = document.createElement("ol"); list.className = "state-events";
+        run.events.forEach(event => { const li = document.createElement("li"); li.textContent = `${event.step_id || "event"} — ${event.status || ""}: ${event.message || ""}`; list.append(li); });
+        panel.append(list);
+      }
+    }
+    runButton.addEventListener("click", async () => {
+      if (!selectedTask) return;
+      runButton.disabled = true;
+      runButton.textContent = "실행 요청 중…";
+      try {
+        const response = await fetch("/api/runs", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({task_id: selectedTask.instance_id, dataset: datasetSelect.value})});
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.detail || "실행 요청에 실패했습니다.");
+        window.location.href = result.url;
+      } catch (error) {
+        card.textContent = error.message;
+        runButton.disabled = false;
+        runButton.textContent = "S0 실행";
+      }
+    });
+  </script>
+</body>
+</html>

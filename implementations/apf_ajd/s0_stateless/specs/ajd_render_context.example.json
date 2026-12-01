@@ -1,0 +1,18 @@
+{
+  "task_id": "example-django-issue",
+  "repo_id": "example/project",
+  "base_commit": "0123456789abcdef0123456789abcdef01234567",
+  "workspace_id": "isolated-workspace-example",
+  "work_order_id": "example-work-order",
+  "issue": {
+    "title": "Example issue title",
+    "description": "Example issue description",
+    "expected_behavior": "Expected behavior description",
+    "observed_behavior": "Observed behavior description"
+  },
+  "candidate_paths": ["src/example.py"],
+  "allowed_paths": ["src/example.py", "tests/test_example.py"],
+  "max_context_chars": 16000,
+  "self_checks": ["pytest -q tests/test_example.py::test_behavior"],
+  "integration_checks": ["pytest -q"]
+}

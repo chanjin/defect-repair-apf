@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "apf-ajd/llm_tasks/patch_generation_response.schema.json",
+  "title": "Patch proposal",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["root_cause_hypothesis", "unified_diff", "regression_test_rationale", "uncertainty"],
+  "properties": {
+    "root_cause_hypothesis": {"type": "string"},
+    "unified_diff": {"type": "string"},
+    "regression_test_rationale": {"type": "string"},
+    "uncertainty": {"type": "string"}
+  }
+}

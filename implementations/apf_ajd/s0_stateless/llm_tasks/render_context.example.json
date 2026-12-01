@@ -1,0 +1,41 @@
+{
+  "task_id": "example-django-issue",
+  "repo_id": "example/project",
+  "base_commit": "0123456789abcdef0123456789abcdef01234567",
+  "issue": {
+    "title": "Example issue title",
+    "description": "Example issue description",
+    "expected_behavior": "Expected behavior description",
+    "observed_behavior": "Observed behavior description"
+  },
+  "candidate_files": [
+    {
+      "path": "src/example.py",
+      "symbols": ["ExampleClass.method"],
+      "evidence_excerpt": "Bounded excerpt supplied by deterministic repository inspection."
+    }
+  ],
+  "related_tests": ["tests/test_example.py::test_behavior"],
+  "work_order": {
+    "work_order_id": "example-work-order",
+    "allowed_paths": ["src/example.py", "tests/test_example.py"],
+    "required_checks": ["pytest -q tests/test_example.py::test_behavior"],
+    "prohibited_changes": ["modify unrelated files", "change public behavior beyond the issue"]
+  },
+  "localization_report": {
+    "candidates": ["src/example.py::ExampleClass.method"],
+    "evidence_summary": "Validated references from the LocalizationReport."
+  },
+  "code_context": [
+    {
+      "path": "src/example.py",
+      "content": "class ExampleClass:\n    def method(self):\n        return None\n"
+    }
+  ],
+  "test_context": [
+    {
+      "reference": "tests/test_example.py::test_behavior",
+      "content": "def test_behavior():\n    ...\n"
+    }
+  ]
+}

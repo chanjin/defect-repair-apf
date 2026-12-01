@@ -1,0 +1,9 @@
+{
+  "workflow_version": "0.1.0",
+  "repo_id": "example/project",
+  "base_commit": "0123456789abcdef0123456789abcdef01234567",
+  "test_timeout_seconds": 300,
+  "max_context_chars": 16000,
+  "developer_checks": ["pytest -q tests/test_example.py"],
+  "integration_checks": ["pytest -q"]
+}

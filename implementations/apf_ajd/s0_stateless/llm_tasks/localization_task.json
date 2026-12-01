@@ -1,0 +1,41 @@
+{
+  "schema_version": "1.0",
+  "task_id": "example-django-issue",
+  "task_type": "localization",
+  "agent": "localizer",
+  "mission": "Identify and rank repository locations that may explain the reported defect, using only supplied evidence.",
+  "input": {
+    "issue": {
+      "title": "Example issue title",
+      "description": "Example issue description",
+      "expected_behavior": "Expected behavior description",
+      "observed_behavior": "Observed behavior description"
+    },
+    "repository": {
+      "repo_id": "example/project",
+      "base_commit": "0123456789abcdef0123456789abcdef01234567",
+      "candidate_files": [
+        {
+          "path": "src/example.py",
+          "symbols": ["ExampleClass.method"],
+          "evidence_excerpt": "Bounded source excerpt supplied by deterministic inspection."
+        }
+      ]
+    },
+    "related_tests": ["tests/test_example.py::test_behavior"]
+  },
+  "constraints": [
+    "Return only paths present in input.repository.candidate_files.",
+    "Do not invent symbols, line numbers, tests, or repository facts.",
+    "Cite evidence by candidate path and supplied symbol or excerpt.",
+    "Express uncertainty when supplied evidence is insufficient.",
+    "Do not propose a patch or request tools."
+  ],
+  "output_schema_ref": "llm_tasks/localization_response.schema.json",
+  "llm_policy": {
+    "max_calls": 1,
+    "temperature": 0,
+    "allow_tool_calls": false,
+    "on_invalid_output": "fail_without_retry"
+  }
+}

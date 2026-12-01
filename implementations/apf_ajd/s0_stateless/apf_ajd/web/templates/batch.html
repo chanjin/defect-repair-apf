@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>다중 결함 실행 · APF-AJD S0</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div><p class="eyebrow">APF-AJD · S0 BATCH</p><h1>다중 결함 실행</h1></div>
+    <a class="button secondary" href="/">단일 태스크 실행</a>
+  </header>
+  <main class="layout single-column">
+    <section class="panel">
+      <div class="section-heading"><div><p class="eyebrow">01 · SELECT</p><h2>로컬 캐시에서 태스크 선택</h2></div><span class="muted">순차 실행 · 최대 100개</span></div>
+      <p class="notice">한 태스크가 실패해도 실행 기록과 수동 응답 프롬프트를 보존하고 다음 태스크를 처리합니다. 실패 태스크는 상세 화면에서 나중에 재개할 수 있습니다.</p>
+      <div class="batch-dataset-row">
+        <label for="dataset-select">실험 프로파일 데이터셋</label>
+        <select id="dataset-select">
+          <option value="{{ selected_dataset }}" selected>SWE-bench Lite · 534개 · 프로파일 고정</option>
+        </select>
+        <button type="button" class="button secondary" id="cache-dataset">로컬 태스크 목록 확인</button>
+        <span id="cache-status" role="status">공용 데이터 파일에서 태스크를 읽습니다: {{ dataset_root }}</span>
+      </div>
+      <p class="muted">로컬 JSON/JSONL에서 이슈 설명과 저장소 기준 정보를 읽습니다. Gold patch와 테스트 패치는 에이전트에 전달하지 않습니다.</p>
+      <div class="batch-model-row">
+        <strong>고정 조건</strong>
+        <p>{{ experiment_profile.experiment.id }} · {{ experiment_profile.runtime.model }} · {{ experiment_profile.runtime.reasoning_effort|upper }} · Context {{ experiment_profile.runtime.context_length }} · Temperature {{ experiment_profile.runtime.temperature }} · 메모리 OFF</p>
+        <small>조건을 바꾸려면 프로파일 파일을 복사해 별도 ID와 revision으로 관리하세요.</small>
+      </div>
+      {% if experiment_profile.experiment.protocol.implementation_status != "complete" %}<p class="error-detail">Agentless 방식 절차 반영 전 프로파일입니다. 국지화·다중 패치·후보 선택 구현을 완료하기 전 결과를 기준선 실험 결과로 사용하지 마세요.</p>{% endif %}
+      {% if tasks %}
+      <div class="batch-select-controls">
+        <button type="button" class="button secondary" id="select-all">전체 선택</button>
+        <button type="button" class="button secondary" id="clear-all">선택 해제</button>
+        <span id="selected-count" class="muted">0개 선택</span>
+      </div>
+      <div class="batch-task-list">
+        {% for task in tasks %}
+        <label class="batch-task-row" data-dataset="{{ task.dataset }}">
+          <input type="checkbox" class="task-checkbox" value="{{ task.instance_id }}">
+          <span><strong>{{ task.instance_id }}</strong><small>{{ task.repo }} · {{ task.dataset.split('/')[-1] }}</small></span>
+        </label>
+        {% endfor %}
+      </div>
+      <div class="batch-submit-row"><button type="button" class="button primary" id="start-batch">선택 태스크 순차 실행</button><span id="batch-message" role="status"></span></div>
+      {% else %}
+      <p class="empty-state">로컬 Lite 데이터 파일에서 태스크를 찾지 못했습니다. {{ dataset_root }}/test.json 또는 test.jsonl 경로를 확인하세요.</p>
+      <span id="batch-message" role="status"></span>
+      {% endif %}
+    </section>
+
+    <section class="panel" id="batch-result-panel">
+      <div class="section-heading"><div><p class="eyebrow">02 · PROGRESS</p><h2>배치 진행 및 결과</h2></div><span id="batch-status" class="muted">실행을 선택하세요</span></div>
+      <p id="batch-summary" class="muted"></p>
+      <div class="run-table-wrap"><table>
+        <thead><tr><th>순서</th><th>태스크</th><th>상태</th><th>현재 단계</th><th>결과 / 오류</th><th>상세</th></tr></thead>
+        <tbody id="batch-items"><tr><td colspan="6" class="empty-state">실행할 태스크를 선택하면 여기에 진행 상황이 표시됩니다.</td></tr></tbody>
+      </table></div>
+    </section>
+
+    <section class="panel">
+      <div class="section-heading"><div><p class="eyebrow">03 · HISTORY</p><h2>이전 배치</h2></div></div>
+      {% if batches %}<ul class="batch-history" id="batch-history">
+      {% for batch in batches %}<li><button type="button" class="button secondary history-button" data-batch-id="{{ batch.batch_id }}">{{ batch.created_at }} · {{ batch.task_ids|length }}개 · {{ batch.llm_model or "모델 미기록" }} · {{ batch.reasoning_effort or "추론 설정 없음" }} · {{ batch.status }} · {{ batch.batch_id }}</button></li>{% endfor %}
+      </ul>{% else %}<p class="empty-state">저장된 배치 기록이 없습니다.</p>{% endif %}
+    </section>
+  </main>
+  <script>
+    const checkboxes = [...document.querySelectorAll(".task-checkbox")];
+    const count = document.querySelector("#selected-count");
+    const startButton = document.querySelector("#start-batch");
+    const datasetSelect = document.querySelector("#dataset-select");
+    const cacheButton = document.querySelector("#cache-dataset");
+    let activeBatch = null;
+    let refreshTimer = null;
+    function selectedIds() { return checkboxes.filter(item => item.checked && !item.disabled).map(item => item.value); }
+    function updateCount() { const n = selectedIds().length; if (count) count.textContent = `${n}개 선택`; if (startButton) startButton.disabled = n === 0; }
+    function applyDatasetFilter() {
+      const selectedKey = datasetSelect.value;
+      const datasetIds = {{ datasets|tojson }};
+      const selectedDatasetId = datasetIds[selectedKey];
+      let visible = 0;
+      document.querySelectorAll(".batch-task-row").forEach(row => {
+        const checkbox = row.querySelector(".task-checkbox");
+        const show = row.dataset.dataset === selectedDatasetId;
+        row.hidden = !show;
+        checkbox.disabled = !show;
+        if (!show) checkbox.checked = false;
+        if (show) visible++;
+      });
+      const status = document.querySelector("#cache-status");
+      if (status && !status.dataset.busy) status.textContent = `현재 캐시에 ${visible}개 · 선택된 셋만 배치에 포함됩니다.`;
+      updateCount();
+    }
+    checkboxes.forEach(item => item.addEventListener("change", updateCount));
+    datasetSelect.addEventListener("change", () => {
+      const url = new URL(location.href); url.searchParams.set("dataset", datasetSelect.value); history.replaceState({}, "", url);
+      applyDatasetFilter();
+    });
+    document.querySelector("#select-all")?.addEventListener("click", () => { checkboxes.forEach(item => { if (!item.disabled) item.checked = true; }); updateCount(); });
+    document.querySelector("#clear-all")?.addEventListener("click", () => { checkboxes.forEach(item => item.checked = false); updateCount(); });
+    applyDatasetFilter();
+    updateCount();
+    function esc(value) { const node = document.createElement("span"); node.textContent = value ?? ""; return node.innerHTML; }
+    async function showBatch(id) {
+      activeBatch = id;
+      const response = await fetch(`/api/batches/${encodeURIComponent(id)}`);
+      const batch = await response.json();
+      if (!response.ok) throw new Error(batch.detail || "배치 상태를 읽지 못했습니다.");
+      document.querySelector("#batch-status").textContent = `${batch.status} · ${batch.batch_id}`;
+      const done = batch.items.filter(item => ["accepted", "rejected", "blocked", "failed"].includes(item.status)).length;
+      const attention = batch.items.filter(item => ["blocked", "failed"].includes(item.status)).length;
+      document.querySelector("#batch-summary").textContent = `대상 ${batch.dataset || "—"} · 모델 ${batch.llm_model || "—"} · 추론 ${batch.reasoning_effort || "—"} · Context ${batch.context_length || "—"} · 프로파일 ${batch.experiment_profile_id || "—"} · ${done} / ${batch.items.length}개 처리 · 수동 확인 필요 ${attention}개`;
+      const body = document.querySelector("#batch-items"); body.replaceChildren();
+      batch.items.forEach(item => {
+        const row = document.createElement("tr");
+        row.innerHTML = `<td>${item.position}</td><td>${esc(item.task_id)}</td><td><span class="status status-${esc(item.status)}">${esc(item.status)}</span></td><td>${esc(item.current_step || "—")}${item.current_message ? `<small class="batch-message">${esc(item.current_message)}</small>` : ""}</td><td>${esc(item.decision || item.error_detail || "—")}</td><td>${item.run_url ? `<a href="${esc(item.run_url)}">실행 상세 / 재개</a>` : "—"}</td>`;
+        body.append(row);
+      });
+      if (refreshTimer) clearTimeout(refreshTimer);
+      if (batch.status === "running" || batch.status === "queued") refreshTimer = setTimeout(() => showBatch(id).catch(showError), 3000);
+    }
+    function showError(error) { document.querySelector("#batch-message").textContent = error.message; }
+    cacheButton?.addEventListener("click", async () => {
+      cacheButton.disabled = true;
+      const status = document.querySelector("#cache-status"); status.dataset.busy = "1"; status.textContent = "공용 로컬 데이터 파일을 읽는 중…";
+      try {
+        const response = await fetch("/api/tasks/cache-dataset", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({dataset: datasetSelect.value})});
+        const job = await response.json(); if (!response.ok) throw new Error(job.detail || "데이터셋 캐시 준비 실패");
+        const poll = async () => {
+          const resultResponse = await fetch(`/api/tasks/cache-jobs/${encodeURIComponent(job.job_id)}`);
+          const result = await resultResponse.json(); if (!resultResponse.ok) throw new Error(result.detail || "캐시 작업 상태 확인 실패");
+          status.textContent = result.total ? `${result.dataset}: ${result.current}/${result.total} · ${result.imported}개 확인` : `${result.dataset}: 로컬 파일 확인 중…`;
+          if (result.status === "completed") { status.textContent = `${result.dataset}: ${result.imported}개 로컬 태스크를 확인했습니다.`; delete status.dataset.busy; setTimeout(() => location.reload(), 700); return; }
+          if (result.status === "failed") throw new Error(result.error || "캐시 작업 실패");
+          setTimeout(() => poll().catch(error => { status.textContent = error.message; delete status.dataset.busy; cacheButton.disabled = false; }), 1000);
+        };
+        await poll();
+      } catch (error) { status.textContent = error.message; delete status.dataset.busy; cacheButton.disabled = false; }
+    });
+    startButton?.addEventListener("click", async () => {
+      const ids = selectedIds(); if (!ids.length) return;
+      startButton.disabled = true;
+      const message = document.querySelector("#batch-message"); message.textContent = "배치를 등록하고 있습니다…";
+      try {
+        const response = await fetch("/api/batches", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({task_ids: ids, dataset: datasetSelect.value})});
+        const result = await response.json(); if (!response.ok) throw new Error(result.detail || "배치 시작 실패");
+        message.textContent = "배치 실행 중입니다. 개별 태스크는 순서대로 진행됩니다.";
+        await showBatch(result.batch_id);
+      } catch (error) { showError(error); }
+      finally { updateCount(); }
+    });
+    document.querySelectorAll(".history-button").forEach(button => button.addEventListener("click", () => showBatch(button.dataset.batchId).catch(showError)));
+    if (location.hash.length > 1) showBatch(location.hash.slice(1)).catch(showError);
+  </script>
+</body>
+</html>
